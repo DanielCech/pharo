@@ -757,6 +757,7 @@ ScrollPane >> mouseUp: evt [
 ScrollPane >> mouseWheel: event [
 	"Handle a mouseWheel event."
 
+	event hasScrollDelta ifTrue: [ ^ self scrollByWheelDelta: event scrollDelta ].
 	event isUp ifTrue: [ ^ scrollBar scrollUp: 3 ].
 	event isDown ifTrue: [ ^ scrollBar scrollDown: 3 ].
 	event isLeft  ifTrue: [ ^ hScrollBar scrollLeft: 3 ].
@@ -842,6 +843,27 @@ ScrollPane >> scrollByKeyboard: event [
 			[scrollBar scrollDown: 3.
 			^ true].
 	^ false
+]
+
+{ #category : 'scrolling' }
+ScrollPane >> scrollByWheelDelta: aPoint [
+	"Move the content by aPoint pixels (positive y shows content further up), within the scroll range.
+	Only the axis that moved is touched, so the horizontal margin stays as it is."
+
+	| offset range newValue |
+	offset := scroller offset.
+	aPoint y isZero ifFalse: [
+		range := self vLeftoverScrollRange.
+		range > 0 ifTrue: [
+			newValue := (offset y - aPoint y min: range) max: 0.
+			scrollBar value: newValue / range.
+			self vScrollBarValue: newValue / range ] ].
+	aPoint x isZero ifTrue: [ ^ self ].
+	range := self hLeftoverScrollRange.
+	range > 0 ifFalse: [ ^ self ].
+	newValue := (offset x - aPoint x min: range) max: 0.
+	hScrollBar value: newValue / range.
+	self hScrollBarValue: newValue / range
 ]
 
 { #category : 'geometry' }

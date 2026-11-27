@@ -857,6 +857,7 @@ FTTableMorph >> mouseWheel: event [
 	"I tried scrolling up/down with a calculated value (check #scrollUpByPageDelta implementor)
 	 but the scrollbar proved been more intelligent than me... looks like hardcoded values
 	 work better :/"
+	event hasScrollDelta ifTrue: [ ^ self scrollByWheelDelta: event scrollDelta ].
 	event isUp ifTrue: [
 		self verticalScrollBar scrollRestrictedUp: 3.
 		^ self
@@ -1032,6 +1033,27 @@ FTTableMorph >> rowIndexToVerticalScrollBarValue: aNumber [
 { #category : 'private' }
 FTTableMorph >> scrollBarThickness [
 	^ self theme scrollbarThickness
+]
+
+{ #category : 'event handling' }
+FTTableMorph >> scrollByWheelDelta: aPoint [
+	"FastTable shows whole rows only: collect the scrolled pixels until they make a row.
+	A change of direction starts over, so a reversed gesture reacts at once."
+
+	| rows remainder maxIndex currentIndex newIndex |
+	aPoint y isZero ifTrue: [ ^ self ].
+	rows := aPoint y negated / (self rowHeight + self intercellSpacing y max: 1).
+	remainder := self valueOfProperty: #wheelRowRemainder ifAbsent: [ 0 ].
+	remainder * rows < 0 ifTrue: [ remainder := 0 ].
+	remainder := remainder + rows.
+	rows := remainder truncated.
+	self setProperty: #wheelRowRemainder toValue: remainder - rows.
+	rows = 0 ifTrue: [ ^ self ].
+	currentIndex := self showIndex max: 1.
+	maxIndex := self numberOfRows - self container calculateMinVisibleRows + 1 max: 1.
+	newIndex := currentIndex + rows min: maxIndex max: 1.
+	newIndex = currentIndex ifTrue: [ ^ self setProperty: #wheelRowRemainder toValue: 0 ].
+	self moveShowIndexTo: newIndex
 ]
 
 { #category : 'private' }

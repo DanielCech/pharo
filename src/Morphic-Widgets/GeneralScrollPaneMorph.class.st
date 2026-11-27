@@ -318,6 +318,7 @@ GeneralScrollPaneMorph >> mouseWheel: event [
 	(self scrollTarget handlesMouseWheel: event)
 		ifTrue: [^self scrollTarget mouseWheel: event]. "pass on"
 
+	event hasScrollDelta ifTrue: [ ^ self scrollByWheelDelta: event scrollDelta ].
 	event isUp ifTrue: [ ^ vScrollbar scrollUp: 3 ].
 	event isDown ifTrue: [ ^ vScrollbar scrollDown: 3 ].
 	event isLeft  ifTrue: [ ^ hScrollbar scrollLeft: 3 ].
@@ -392,6 +393,24 @@ GeneralScrollPaneMorph >> scrollByKeyboard: event [
 		sb scrollDown: 3.
 		^true].
 	^false
+]
+
+{ #category : 'scrollbars' }
+GeneralScrollPaneMorph >> scrollByWheelDelta: aPoint [
+	"Move the content by aPoint pixels (positive y shows content further up), within the scroll range.
+	Only the axis that moved is touched."
+
+	| range offset newValue |
+	range := self scrollTarget extent - self scrollBounds extent max: 0 @ 0.
+	offset := self scroller offset.
+	(aPoint y isZero not and: [ range y > 0 ]) ifTrue: [
+		newValue := (offset y - aPoint y min: range y) max: 0.
+		vScrollbar value: newValue / range y.
+		self vScrollbarValue: newValue / range y ].
+	(aPoint x isZero not and: [ range x > 0 ]) ifFalse: [ ^ self ].
+	newValue := (offset x - aPoint x min: range x) max: 0.
+	hScrollbar value: newValue / range x.
+	self hScrollbarValue: newValue / range x
 ]
 
 { #category : 'scrollbars' }

@@ -5,7 +5,8 @@ Class {
 	#name : 'MouseWheelEvent',
 	#superclass : 'MouseEvent',
 	#instVars : [
-		'direction'
+		'direction',
+		'scrollDelta'
 	],
 	#category : 'Morphic-Core-Events',
 	#package : 'Morphic-Core',
@@ -36,6 +37,14 @@ MouseWheelEvent >> direction: anObject [
 	"Set the value of direction"
 
 	direction := anObject
+]
+
+{ #category : 'testing' }
+MouseWheelEvent >> hasScrollDelta [
+	"Answer whether I know the exact distance to scroll (trackpads, Magic Mouse).
+	Without it, scroll one discrete step in my direction."
+
+	^ scrollDelta notNil
 ]
 
 { #category : 'testing' }
@@ -81,6 +90,20 @@ MouseWheelEvent >> printOn: aStream [
 	aStream print: timeStamp; space.
 	aStream print: self windowIndex.
 	aStream nextPut: $]
+]
+
+{ #category : 'accessing' }
+MouseWheelEvent >> scrollDelta [
+	"Answer the distance to scroll in pixels as a Point (positive y scrolls up, positive x scrolls left),
+	or nil when the device only reports discrete steps, like a notched mouse wheel."
+
+	^ scrollDelta
+]
+
+{ #category : 'accessing' }
+MouseWheelEvent >> scrollDelta: aPoint [
+
+	scrollDelta := aPoint
 ]
 
 { #category : 'dispatching' }

@@ -46,6 +46,30 @@ FTTableMorphTest >> testCanAlternateRowColors [
 ]
 
 { #category : 'tests' }
+FTTableMorphTest >> testMouseWheelWithScrollDeltaScrollsByWholeRows [
+
+	| rowPixels wheel |
+	table dataSource: (FTSimpleDataSource elements: (1 to: 100)).
+	rowPixels := table rowHeight + table intercellSpacing y.
+	wheel := [ :pixels |
+	         table mouseWheel: (MouseWheelEvent new
+				          setType: #mouseWheel
+				          position: 0 @ 0
+				          direction: Character arrowDown
+				          buttons: 0
+				          hand: nil
+				          stamp: 0;
+				          scrollDelta: 0 @ pixels;
+				          yourself) ].
+	wheel value: rowPixels * -0.6.
+	self assert: table showIndex equals: 1.
+	wheel value: rowPixels * -0.6.
+	self assert: table showIndex equals: 2.
+	wheel value: -100000.
+	self assert: table showIndex equals: 100 - table container calculateMinVisibleRows + 1
+]
+
+{ #category : 'tests' }
 FTTableMorphTest >> testResizeContainer [
 
 	| expectedRightSide borderWidth widgetWidth widgetHeight |

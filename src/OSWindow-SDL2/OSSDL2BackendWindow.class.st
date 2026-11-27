@@ -772,7 +772,9 @@ OSSDL2BackendWindow >> visitMouseWheelEvent: sdlEvent [
 	osEvent := OSMouseWheelEvent for: osWindow.
 	osEvent position: self mousePosition;
 			scrollHorizontal: sdlEvent x;
-			scrollVertical: sdlEvent y.
+			scrollVertical: sdlEvent y;
+			preciseHorizontal: sdlEvent preciseX;
+			preciseVertical: sdlEvent preciseY.
 
 	self convertButtonState: SDL2 mouseState modState: SDL2 modState modifiers: osEvent modifiers.
 	^ osEvent deliver

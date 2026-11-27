@@ -9,9 +9,13 @@ Class {
 	#name : 'OSWindowMorphicEventHandler',
 	#superclass : 'OSWindowEventVisitor',
 	#instVars : [
-		'morphicWorld'
+		'morphicWorld',
+		'preciseWheel',
+		'wholeWheelDeltaCount'
 	],
 	#classVars : [
+		'PreciseScrolling',
+		'ScrollPixelsPerUnit',
 		'SimulateMiddleButton',
 		'SymbolCharacterMapping'
 	],
@@ -96,6 +100,50 @@ OSWindowMorphicEventHandler class >> initialize [
 		OSK_KP_PERIOD.
 		$. } pairsDo: [ :key :val |
 		SymbolCharacterMapping at: key put: val charCode ]
+]
+
+{ #category : 'settings' }
+OSWindowMorphicEventHandler class >> preciseScrolling [
+	"Answer whether trackpads and the Magic Mouse scroll by the exact distance they report.
+	Only tested on macOS so far; other platforms report precise deltas in other units."
+
+	^ PreciseScrolling ifNil: [ PreciseScrolling := OSPlatform current isMacOS ]
+]
+
+{ #category : 'settings' }
+OSWindowMorphicEventHandler class >> preciseScrolling: aBoolean [
+
+	PreciseScrolling := aBoolean
+]
+
+{ #category : 'settings' }
+OSWindowMorphicEventHandler class >> preciseScrollingSettingOn: aBuilder [
+
+	<systemsettings>
+	(aBuilder setting: #preciseScrolling)
+		target: self;
+		parentName: #morphic;
+		label: 'Precise trackpad scrolling';
+		description: 'Trackpads and the Magic Mouse scroll by the distance your fingers move instead of in fixed steps'.
+	(aBuilder range: #scrollPixelsPerUnit)
+		target: self;
+		parentName: #morphic;
+		label: 'Precise scrolling speed';
+		description: 'Pixels scrolled per unit of precise wheel input. 10 matches native macOS apps.';
+		range: (1 to: 100)
+]
+
+{ #category : 'settings' }
+OSWindowMorphicEventHandler class >> scrollPixelsPerUnit [
+	"SDL reports macOS precise deltas in tenths of a point, so 10 pixels per unit matches native apps."
+
+	^ ScrollPixelsPerUnit ifNil: [ ScrollPixelsPerUnit := 10 ]
+]
+
+{ #category : 'settings' }
+OSWindowMorphicEventHandler class >> scrollPixelsPerUnit: aNumber [
+
+	ScrollPixelsPerUnit := aNumber
 ]
 
 { #category : 'event testing' }
@@ -188,6 +236,13 @@ OSWindowMorphicEventHandler >> handleEvent: anEvent [
 	self dispatchMorphicEvent: morphicEvent
 ]
 
+{ #category : 'converting' }
+OSWindowMorphicEventHandler >> isPreciseWheel [
+	"Answer whether the wheel input comes from a trackpad or Magic Mouse (see #noteWheelDeltaX:y:)."
+
+	^ preciseWheel ifNil: [ preciseWheel := true ]
+]
+
 { #category : 'visiting' }
 OSWindowMorphicEventHandler >> mapSymbolToKeyValue: symbol [
 	^ SymbolCharacterMapping at: symbol ifAbsent: [
@@ -203,6 +258,38 @@ OSWindowMorphicEventHandler >> morphicWorld [
 { #category : 'accessing' }
 OSWindowMorphicEventHandler >> morphicWorld: aMorphicWorld [
 	morphicWorld := aMorphicWorld
+]
+
+{ #category : 'converting' }
+OSWindowMorphicEventHandler >> noteWheelDeltaX: x y: y [
+	"SDL2 does not say which kind of device scrolled, but it rounds the ticks of notched wheels up to
+	whole numbers, while trackpads and the Magic Mouse send mostly fractions. So a fractional delta
+	marks a precise device, and a run of whole deltas a notched wheel. A Magic Mouse sends at most
+	two whole deltas in a row, hence the threshold of four."
+
+	((x - x rounded) abs > 0.001 or: [ (y - y rounded) abs > 0.001 ]) ifTrue: [
+		wholeWheelDeltaCount := 0.
+		^ preciseWheel := true ].
+	wholeWheelDeltaCount := (wholeWheelDeltaCount ifNil: [ 0 ]) + 1.
+	wholeWheelDeltaCount >= 4 ifTrue: [ preciseWheel := false ]
+]
+
+{ #category : 'converting' }
+OSWindowMorphicEventHandler >> scrollDeltaFor: aWheelEvent [
+	"Answer the pixels to scroll for aWheelEvent as a Point, or nil when it comes from a notched wheel,
+	which keeps scrolling in discrete steps. Only the dominant axis is kept, so vertical swipes do
+	not drift sideways."
+
+	| x y |
+	self class preciseScrolling ifFalse: [ ^ nil ].
+	x := aWheelEvent preciseHorizontal.
+	y := aWheelEvent preciseVertical.
+	self noteWheelDeltaX: x y: y.
+	self isPreciseWheel ifFalse: [ ^ nil ].
+	x abs > y abs
+		ifTrue: [ y := 0 ]
+		ifFalse: [ x := 0 ].
+	^ x @ y * self class scrollPixelsPerUnit
 ]
 
 { #category : 'visiting' }
@@ -295,19 +382,12 @@ OSWindowMorphicEventHandler >> visitMouseMoveEvent: anEvent [
 { #category : 'visiting' }
 OSWindowMorphicEventHandler >> visitMouseWheelEvent: anEvent [
 
-	| vertical horizontal direction |
-	vertical := anEvent scrollVertical.
-	horizontal := anEvent scrollHorizontal.
-
-	direction := vertical isZero
-		             ifTrue: [
-			             horizontal > 0
-				             ifTrue: [ Character arrowLeft ]
-				             ifFalse: [ Character arrowRight ] ]
-		             ifFalse: [
-			             vertical > 0
-				             ifTrue: [ Character arrowUp ]
-				             ifFalse: [ Character arrowDown ] ].
+	| delta direction |
+	delta := self scrollDeltaFor: anEvent.
+	direction := self wheelDirectionFor:
+		             (delta ifNil: [ anEvent scrollHorizontal @ anEvent scrollVertical ]).
+	"Trackpads also send movements smaller than one unit, which have no direction in whole units."
+	direction ifNil: [ ^ nil ].
 
 	^ MouseWheelEvent new
 		  setType: #mouseWheel
@@ -315,7 +395,9 @@ OSWindowMorphicEventHandler >> visitMouseWheelEvent: anEvent [
 		  direction: direction
 		  buttons: (self convertModifiers: anEvent modifiers)
 		  hand: self activeHand
-		  stamp: Time millisecondClockValue
+		  stamp: Time millisecondClockValue;
+		  scrollDelta: delta;
+		  yourself
 ]
 
 { #category : 'visiting' }
@@ -407,4 +489,19 @@ OSWindowMorphicEventHandler >> visitWindowResizeEvent: anEvent [
 OSWindowMorphicEventHandler >> visitWindowResolutionChangeEvent: anEvent [
 
 	morphicWorld worldState updateToNewResolution: anEvent
+]
+
+{ #category : 'converting' }
+OSWindowMorphicEventHandler >> wheelDirectionFor: aPoint [
+	"Answer the MouseWheelEvent direction for a scroll amount (positive y up, positive x left),
+	or nil when it does not scroll at all."
+
+	aPoint y isZero ifFalse: [
+		^ aPoint y > 0
+			  ifTrue: [ Character arrowUp ]
+			  ifFalse: [ Character arrowDown ] ].
+	aPoint x isZero ifTrue: [ ^ nil ].
+	^ aPoint x > 0
+		  ifTrue: [ Character arrowLeft ]
+		  ifFalse: [ Character arrowRight ]
 ]
